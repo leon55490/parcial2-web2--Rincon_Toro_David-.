@@ -36,7 +36,24 @@ Requisitos: Node 22.18 o superior y Docker Desktop abierto.
    npx prisma db seed          # 4 socios, 5 libros y 3 préstamos (vacía y resiembra cada vez)
    ```
 
-3. Arrancar: `npm run dev` → http://localhost:4000
+3. Los servicios (Parte 3) tienen su propio `package.json` y su `.env`. `TOKEN_INTERNO` debe tener el mismo
+   valor en el `.env` de la raíz y en `servicios/multas/.env`:
+
+   ```bash
+   cp servicios/multas/.env.example servicios/multas/.env
+   cp servicios/gateway/.env.example servicios/gateway/.env
+   cd servicios/multas && npm install && cd ../gateway && npm install && cd ../..
+   ```
+
+4. Arrancar, cada uno en su terminal:
+
+   | Terminal | Comando | Puerto |
+   |---|---|---|
+   | core (raíz) | `npm run dev` | 4001 (interno) |
+   | multas | `cd servicios/multas && npm run dev` | 4002 (interno) |
+   | gateway | `cd servicios/gateway && npm run dev` | **4000** (la única puerta pública) |
+
+   Todo se usa por http://localhost:4000. `GET /salud` muestra el estado de `core` y `multas`.
 
 ## Usuarios de prueba (seed)
 
@@ -103,6 +120,37 @@ los `BIBLIOTECARIO`, además, a `bibliotecarios`. Los eventos se emiten después
 
 Para probarlo: `node escuchar.mjs marta@ucaldas.edu.co Biblio123!` en una terminal y
 `node escuchar.mjs sofia@ucaldas.edu.co Socio123!` en otra.
+
+## Microservicio de multas y gateway (Parte 3)
+
+La biblioteca cobra **1 000 pesos por cada día completo de retraso**.
+
+**`servicios/multas` (puerto 4002).** Guarda las multas en memoria. Todo lo que empieza por `/multas` exige el
+header `x-token-interno` con el `TOKEN_INTERNO` del core; sin él, 401.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /salud` | 200 `{ "servicio": "multas", "ok": true }` |
+| `POST /multas` | `{ prestamoId, socioId, diasRetraso }` enteros positivos (si no, 400) → 201 `{ id, prestamoId, socioId, diasRetraso, monto }` |
+| `GET /multas?socioId=` | Las multas registradas, filtradas por socio si viene el parámetro |
+
+**La devolución registra la multa.** Después del commit, el core calcula los días completos entre `fechaLimite` y
+`fechaDevolucion`. Si son más de 0, llama a `POST /multas` con un timeout de 3 s. La respuesta (y el evento
+`prestamo:devuelto`) trae `multa`:
+
+| Situación | `multa` |
+|---|---|
+| Devuelto a tiempo | `null` |
+| Multa registrada | `{ "id": 1, "diasRetraso": 3, "monto": 3000 }` |
+| `multas` caído, lento o con error | `{ "pendiente": true, "diasRetraso": 1 }` |
+
+Si `multas` falla, la devolución no se deshace: responde 200 igual y el core deja el fallo en su log.
+El core tiene `GET /salud`: 200 si alcanza la base (`SELECT 1`), 503 si no.
+
+**`servicios/gateway` (puerto 4000).** Reenvía al core `/api`, `/portadas` y `/socket.io` (incluido el `upgrade`
+del WebSocket). No reenvía `/multas`: desde afuera, `GET localhost:4000/multas` responde 404. `GET /salud` consulta
+el `/salud` del core y el de multas (2 s cada uno): 200 con `{ "gateway": "ok", "servicios": { "core": "ok",
+"multas": "ok" } }`, o 503 con `"caido"` en el que no respondió.
 
 `node carrera-biblioteca.mjs` prueba que diez préstamos simultáneos del último ejemplar dejan uno solo aceptado.
 

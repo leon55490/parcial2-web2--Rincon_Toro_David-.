@@ -2,6 +2,7 @@
 import { prisma } from '../db.js';
 import { conflicto, noEncontrado } from '../errores.js';
 import { notificarBibliotecarios, notificarSocio } from '../tiemporeal.js';
+import { registrarMulta } from '../clientes/multas.cliente.js';
 
 const DIA = 24 * 60 * 60 * 1000;
 const MAX_ACTIVOS = 3;
@@ -62,15 +63,42 @@ export async function devolver(id) {
     return tx.prestamo.findUnique({ where: { id } });
   });
 
-  // Parte 2: solo el dueño del préstamo se entera (su sala socio:<id>), después del commit.
-  // La multa la calcula el servicio de multas en la Parte 3; por ahora no hay
+  // Parte 3: la multa se calcula DESPUÉS del commit. Pase lo que pase con multas,
+  // la devolución no se deshace: el libro ya volvió al estante
+  const multa = await calcularMulta(prestamo);
+
+  // Parte 2: solo el dueño del préstamo se entera (su sala socio:<id>), después del commit
   notificarSocio(prestamo.socioId, 'prestamo:devuelto', {
     id: prestamo.id,
     libroId: prestamo.libroId,
-    multa: null,
+    multa,
   });
 
-  return prestamo;
+  return { ...prestamo, multa };
+}
+
+// Días COMPLETOS entre fechaLimite y fechaDevolucion, redondeados hacia abajo
+function diasDeRetraso({ fechaLimite, fechaDevolucion }) {
+  return Math.max(0, Math.floor((fechaDevolucion - fechaLimite) / DIA));
+}
+
+// null si llegó a tiempo; la multa registrada; o { pendiente: true } si multas falló
+async function calcularMulta(prestamo) {
+  const diasRetraso = diasDeRetraso(prestamo);
+  if (diasRetraso === 0) return null;
+
+  try {
+    const { id, monto } = await registrarMulta({
+      prestamoId: prestamo.id,
+      socioId: prestamo.socioId,
+      diasRetraso,
+    });
+    return { id, diasRetraso, monto };
+  } catch (err) {
+    // Caído, lento (timeout de 3 s) o con error: queda en el log y la respuesta sigue siendo 200
+    console.error(`No se pudo registrar la multa del préstamo ${prestamo.id}:`, err.message);
+    return { pendiente: true, diasRetraso };
+  }
 }
 
 // Parcial 2: un SOCIO solo ve su propio historial; el de otro "no existe" para él (404, no 403)

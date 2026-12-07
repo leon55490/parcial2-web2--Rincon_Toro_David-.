@@ -6,6 +6,7 @@ import prestamosRouter from './routes/prestamos.routes.js';
 import sociosRouter from './routes/socios.routes.js';
 import authRouter from './routes/auth.routes.js';
 import { manejadorErrores } from './middlewares/errores.js';
+import { prisma } from './db.js';
 
 const app = express();
 
@@ -13,6 +14,16 @@ app.use(morgan('dev'));
 app.use(express.json());
 // Parte 2: las portadas se sirven como archivos estáticos → GET /portadas/<archivo>
 app.use('/portadas', express.static('uploads/portadas'));
+
+// Parte 3: salud del core. 200 si alcanza la base, 503 si no (lo consulta el gateway)
+app.get('/salud', async (req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ servicio: 'core', ok: true });
+  } catch {
+    res.status(503).json({ servicio: 'core', ok: false });
+  }
+});
 
 app.get('/', (req, res) => res.json({ nombre: 'Biblioteca API', version: '1.0' }));
 app.use('/api/auth', authRouter);

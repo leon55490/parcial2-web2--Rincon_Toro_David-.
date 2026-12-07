@@ -7,7 +7,7 @@ import { iniciarTiempoReal } from './tiemporeal.js';
 const servidor = http.createServer(app); // Express atiende las peticiones HTTP…
 iniciarTiempoReal(servidor);             // …y Socket.IO las conexiones /socket.io/ del MISMO servidor
 
-const PUERTO = process.env.PORT ?? 4000;
+const PUERTO = process.env.PORT ?? 4001;
 servidor.listen(PUERTO, (error) => {
   if (error) throw error;
   console.log(`Biblioteca API + tiempo real en http://localhost:${PUERTO}`);
