@@ -33,10 +33,44 @@ Requisitos: Node 22.18 o superior y Docker Desktop abierto.
    cp .env.example .env
    npm install                 # el postinstall genera el cliente de Prisma
    npx prisma migrate deploy   # aplica la migración "inicial"
-   npx prisma db seed          # 3 socios, 5 libros y 3 préstamos (vacía y resiembra cada vez)
+   npx prisma db seed          # 4 socios, 5 libros y 3 préstamos (vacía y resiembra cada vez)
    ```
 
 3. Arrancar: `npm run dev` → http://localhost:4000
+
+## Usuarios de prueba (seed)
+
+| Socio | Email | Contraseña | Rol |
+|---|---|---|---|
+| 1 · Laura Gómez | laura@ucaldas.edu.co | `Socio123!` | SOCIO |
+| 2 · Andrés Ríos | andres@ucaldas.edu.co | `Socio123!` | SOCIO |
+| 3 · Sofía Marín | sofia@ucaldas.edu.co | `Socio123!` | SOCIO |
+| 4 · Marta Ruiz | marta@ucaldas.edu.co | `Biblio123!` | BIBLIOTECARIO |
+
+## Autenticación (Parte 1)
+
+El token es un JWT firmado con `JWT_SECRET` que lleva solo `sub` (id del socio) y `rol`.
+Viaja en el header `Authorization: Bearer <token>`.
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| POST | `/api/auth/login` | `email`, `password` → 200 `{ token, socio: { id, nombre, email, rol } }`; credenciales malas → 401 |
+| POST | `/api/auth/registro` | `nombre`, `email`, `password` (mín. 8) → 201 con el socio, siempre `SOCIO`; email repetido → 409 |
+
+## Política de acceso
+
+Sin token, o con un token inválido o vencido: **401**. Con token válido pero sin el rol pedido: **403**.
+
+| Ruta | Quién puede |
+|---|---|
+| `GET /api/libros` y `GET /api/libros/:id` | Cualquiera, sin token |
+| `POST /api/libros` y `POST /api/libros/:id/portada` | `BIBLIOTECARIO` |
+| `POST /api/prestamos` y `GET /api/prestamos/mios` | Cualquier usuario autenticado |
+| `PATCH /api/prestamos/:id/devolucion` | `BIBLIOTECARIO` |
+| `GET /api/socios/:id/prestamos` | El mismo socio o un `BIBLIOTECARIO` |
+| `GET /api/reportes/mas-prestados` | `BIBLIOTECARIO` |
+
+En `GET /api/socios/:id/prestamos`, un `SOCIO` que pide el historial de otro recibe **404 `Socio no encontrado`**, como si no existiera.
 
 ## Endpoints
 
@@ -45,7 +79,8 @@ Requisitos: Node 22.18 o superior y Docker Desktop abierto.
 | GET | `/api/libros?buscar=&disponibles=&pagina=&porPagina=` | Catálogo con filtros y paginación |
 | GET | `/api/libros/:id` | Un libro |
 | POST | `/api/libros` | Registrar un libro (`titulo`, `autor`, `isbn`, `ejemplares`) |
-| POST | `/api/prestamos` | Prestar (`socioId`, `libroId`) |
+| POST | `/api/prestamos` | Prestar (`libroId`; el socio sale del token) |
+| GET | `/api/prestamos/mios` | Mis préstamos, del más reciente al más antiguo, con su libro |
 | PATCH | `/api/prestamos/:id/devolucion` | Devolver |
 | GET | `/api/socios/:id/prestamos?estado=` | Historial de un socio |
 

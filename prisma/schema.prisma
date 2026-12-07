@@ -9,17 +9,25 @@ datasource db {
   provider = "postgresql" // la URL vive en prisma7.config.ts → .env
 }
 
+// Parcial 2: quién es quién (semana 8)
+enum Rol {
+  SOCIO
+  BIBLIOTECARIO
+}
+
 enum EstadoPrestamo {
   ACTIVO
   DEVUELTO
 }
 
 model Socio {
-  id        Int        @id @default(autoincrement())
-  nombre    String
-  email     String     @unique
-  creadoEn  DateTime   @default(now())
-  prestamos Prestamo[]
+  id           Int        @id @default(autoincrement())
+  nombre       String
+  email        String     @unique
+  passwordHash String     // bcrypt: la contraseña nunca se guarda en texto plano
+  rol          Rol        @default(SOCIO)
+  creadoEn     DateTime   @default(now())
+  prestamos    Prestamo[]
 }
 
 model Libro {
@@ -29,6 +37,7 @@ model Libro {
   isbn                  String     @unique
   ejemplaresTotales     Int
   ejemplaresDisponibles Int
+  portada               String?    // Parcial 2: URL de la imagen subida con Multer
   prestamos             Prestamo[]
 }
 

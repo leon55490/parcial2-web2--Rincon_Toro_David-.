@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { body, param, query } from 'express-validator';
 import * as controlador from '../controllers/libros.controller.js';
 import { validar } from '../middlewares/validar.js';
+import { autenticar, permitirRoles } from '../middlewares/auth.js';
 
 const router = Router();
 
@@ -23,8 +24,11 @@ router.get(
   controlador.obtener
 );
 
+// Parcial 2: registrar libros es cosa del BIBLIOTECARIO (los GET siguen públicos)
 router.post(
   '/',
+  autenticar,
+  permitirRoles('BIBLIOTECARIO'),
   body('titulo').trim().notEmpty().withMessage('El título es obligatorio'),
   body('autor').trim().notEmpty().withMessage('El autor es obligatorio'),
   body('isbn').trim().notEmpty().withMessage('El ISBN es obligatorio'),

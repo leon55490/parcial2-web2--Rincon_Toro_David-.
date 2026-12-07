@@ -52,11 +52,21 @@ export async function devolver(id) {
   });
 }
 
-export async function historialSocio(socioId, estado) {
+// Parcial 2: un SOCIO solo ve su propio historial; el de otro "no existe" para él (404, no 403)
+export async function historialSocio(socioId, estado, usuario) {
+  if (usuario && usuario.rol !== 'BIBLIOTECARIO' && usuario.id !== socioId) {
+    throw noEncontrado('Socio no encontrado');
+  }
+
   const socio = await prisma.socio.findUnique({ where: { id: socioId } });
   if (!socio) throw noEncontrado('Socio no encontrado');
 
-  // Una sola consulta con include: nada de N+1
+  return prestamosDe(socioId, estado);
+}
+
+// Los préstamos de un socio, del más reciente al más antiguo, cada uno con su libro.
+// Una sola consulta con include: nada de N+1
+export function prestamosDe(socioId, estado) {
   return prisma.prestamo.findMany({
     where: { socioId, estado: estado || undefined },
     orderBy: [{ fechaPrestamo: 'desc' }, { id: 'desc' }],
