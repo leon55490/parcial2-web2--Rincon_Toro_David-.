@@ -2,7 +2,7 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../db.js';
-import { conflicto, ErrorHttp } from '../errores.js';
+import { conflicto, noAutorizado } from '../errores.js';
 
 // Lo que se puede mostrar de un socio: el passwordHash nunca sale en una respuesta
 const publico = { id: true, nombre: true, email: true, rol: true };
@@ -24,7 +24,7 @@ export async function login({ email, password }) {
 
   // Mismo 401 y mismo mensaje si el email no existe o la clave falla:
   // no le damos pistas a un atacante sobre qué emails están registrados
-  const credencialesMalas = new ErrorHttp(401, 'Credenciales inválidas');
+  const credencialesMalas = noAutorizado('Credenciales inválidas');
   if (!socio) throw credencialesMalas;
   if (!(await bcrypt.compare(password, socio.passwordHash))) throw credencialesMalas;
 

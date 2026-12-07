@@ -1,86 +1,108 @@
-# Biblioteca API · base del Parcial 2
+# Biblioteca API · Parcial 2
 
-API de préstamos de la biblioteca: es la solución del Parcial 1, el punto de partida común del Parcial 2.
-Express 5, Prisma 7.10 y PostgreSQL 16.
+API de préstamos de la biblioteca con autenticación por roles, portadas, avisos en tiempo real, un
+microservicio de multas detrás de un gateway, caché en Redis y todo el sistema en Docker Compose.
 
-## Empezar el Parcial 2
-
-1. En GitHub, crea un repositorio **público y vacío** (sin README) llamado `parcial2-web2-<tu-apellido>`.
-2. Clona esta base y apúntala a tu repositorio:
-
-   ```bash
-   git clone https://github.com/cristianecheverri/parcial-web2-2026-2.git
-   cd parcial-web2-2026-2
-   git remote set-url origin <URL de tu repositorio>
-   git push -u origin main
-   ```
-
-   Así tu repositorio arranca con la base como primer commit. Desde ahí, al menos un commit por cada parte.
-
-## Cómo levantarlo con Docker Compose (Parte 4, recomendado)
-
-Requisito: Docker Desktop abierto. Solo hay que crear los `.env` desde los `.env.example`
-(`TOKEN_INTERNO` debe ser igual en el `.env` de la raíz y en `servicios/multas/.env`):
-
-```bash
-cp .env.example .env
-cp servicios/multas/.env.example servicios/multas/.env
-cp servicios/gateway/.env.example servicios/gateway/.env
-
-docker compose up --build -d                 # db, cache, core, multas y gateway
-docker compose exec core npx prisma db seed  # datos de prueba
-```
-
-Todo entra por http://localhost:4000 (el único puerto publicado). El core aplica las migraciones al arrancar.
+Express 5, Prisma 7.10, PostgreSQL 16, Socket.IO, Redis 7 y Docker Compose.
 
 | Servicio | Carpeta | Puerto | Qué es |
 |---|---|---|---|
 | `gateway` | `servicios/gateway` | 4000 | La única puerta pública |
 | `core` | raíz | 4001 | La API (Express + Prisma + Socket.IO) |
 | `multas` | `servicios/multas` | 4002 | El microservicio de multas |
-| `db` | — | 5432 | PostgreSQL 16 (volumen `datos_pg`) |
-| `cache` | — | 6379 | Redis 7 (solo memoria) |
+| `db` | — | 5432 | PostgreSQL 16 |
+| `cache` | — | 6379 | Redis 7 |
 
-Las portadas viven en el volumen `portadas`: siguen ahí después de recrear el contenedor del core.
-`docker compose down` apaga conservando los datos; `docker compose down -v` borra también la base y las portadas.
+## Cómo levantarlo
 
-## Cómo levantarlo sin Docker Compose (desarrollo)
+Hay dos formas. La **A** es la recomendada: solo necesita Docker. Los comandos funcionan igual en PowerShell,
+Git Bash, Linux y macOS.
 
-Requisitos: Node 22.18 o superior y Docker Desktop abierto.
+### A · Con Docker Compose (recomendado)
 
-1. La base de datos (si ya tienes el contenedor del Parcial 1, basta con `docker start biblioteca-db`):
+Requisitos: [Git](https://git-scm.com/) y [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+**abierto**. No hace falta instalar Node, PostgreSQL ni Redis.
+
+```bash
+git clone <URL de este repositorio>
+cd <carpeta del repositorio>
+
+cp .env.example .env
+cp servicios/multas/.env.example servicios/multas/.env
+cp servicios/gateway/.env.example servicios/gateway/.env
+
+docker compose up --build -d                 # db, cache, core, multas y gateway (la 1.ª vez tarda 1–2 min)
+docker compose exec core npx prisma db seed  # datos de prueba
+```
+
+Listo: todo entra por http://localhost:4000. Para comprobarlo, abre http://localhost:4000/salud: debe responder
+`{"gateway":"ok","servicios":{"core":"ok","multas":"ok"}}`.
+
+- El core espera a que la base esté sana y aplica las migraciones al arrancar.
+- Solo el gateway publica un puerto (4000). La base, Redis, el core y multas solo existen dentro de la red.
+- Las portadas viven en el volumen `portadas` y la base en `datos_pg`: sobreviven a recrear los contenedores.
+
+| Para… | Comando |
+|---|---|
+| Ver el estado | `docker compose ps` |
+| Ver los logs del core | `docker compose logs -f core` |
+| Volver a sembrar la base | `docker compose exec core npx prisma db seed` |
+| Apagar conservando los datos | `docker compose down` |
+| Apagar y borrar base y portadas | `docker compose down -v` |
+| Aplicar cambios después de un `git pull` | `docker compose up --build -d` |
+
+### B · Sin Docker Compose (desarrollo con `nodemon`)
+
+Requisitos: Node 22.18 o superior y Docker Desktop abierto (solo para PostgreSQL). Si Compose estaba encendido,
+apágalo antes con `docker compose down` para liberar el puerto 4000.
+
+1. La base en Docker, en el puerto 5433 (si ya existe el contenedor, basta con `docker start biblioteca-db`):
 
    ```bash
    docker run --name biblioteca-db -e POSTGRES_USER=biblio -e POSTGRES_PASSWORD=secreto123 -e POSTGRES_DB=biblioteca -p 5433:5432 -d postgres:16
    ```
 
+   Redis es opcional: sin él la API funciona igual y el reporte se lee de PostgreSQL. Para tenerlo:
+   `docker run --name biblioteca-redis -p 6379:6379 -d redis:7-alpine`.
+
 2. Variables de entorno, dependencias, migraciones y datos de prueba:
 
    ```bash
    cp .env.example .env
-   npm install                 # el postinstall genera el cliente de Prisma
-   npx prisma migrate deploy   # aplica la migración "inicial"
-   npx prisma db seed          # 4 socios, 5 libros y 3 préstamos (vacía y resiembra cada vez)
-   ```
-
-3. Los servicios (Parte 3) tienen su propio `package.json` y su `.env`. `TOKEN_INTERNO` debe tener el mismo
-   valor en el `.env` de la raíz y en `servicios/multas/.env`:
-
-   ```bash
    cp servicios/multas/.env.example servicios/multas/.env
    cp servicios/gateway/.env.example servicios/gateway/.env
-   cd servicios/multas && npm install && cd ../gateway && npm install && cd ../..
+
+   npm install                                # el postinstall genera el cliente de Prisma
+   npm install --prefix servicios/multas
+   npm install --prefix servicios/gateway
+
+   npx prisma migrate deploy                  # aplica las migraciones
+   npx prisma db seed                         # vacía y resiembra cada vez
    ```
 
-4. Arrancar, cada uno en su terminal:
+3. Arrancar, cada uno en su propia terminal (desde la raíz del repositorio):
 
    | Terminal | Comando | Puerto |
    |---|---|---|
-   | core (raíz) | `npm run dev` | 4001 (interno) |
-   | multas | `cd servicios/multas && npm run dev` | 4002 (interno) |
-   | gateway | `cd servicios/gateway && npm run dev` | **4000** (la única puerta pública) |
+   | core | `npm run dev` | 4001 |
+   | multas | `npm run dev --prefix servicios/multas` | 4002 |
+   | gateway | `npm run dev --prefix servicios/gateway` | **4000** |
 
-   Todo se usa por http://localhost:4000. `GET /salud` muestra el estado de `core` y `multas`.
+   Todo se usa por http://localhost:4000, igual que con Compose.
+
+### Variables de entorno
+
+Hay un `.env.example` completo por carpeta. Los valores de ejemplo funcionan tal cual; para algo real, cambia
+los secretos. **`TOKEN_INTERNO` debe ser el mismo** en el `.env` de la raíz y en `servicios/multas/.env`.
+
+| Archivo | Variables |
+|---|---|
+| `.env.example` (core) | `DATABASE_URL`, `PORT`, `JWT_SECRET`, `JWT_EXPIRA`, `MULTAS_URL`, `TOKEN_INTERNO`, `REDIS_URL` y `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` (las usa Compose para la base) |
+| `servicios/multas/.env.example` | `PORT`, `TOKEN_INTERNO` |
+| `servicios/gateway/.env.example` | `PORT`, `CORE_URL`, `MULTAS_URL` |
+
+Las URL del `.env` apuntan a `localhost` (forma B). Dentro de Compose, `docker-compose.yml` las reemplaza por el
+nombre de cada servicio (`db:5432`, `cache:6379`, `multas:4002`, `core:4001`).
 
 ## Usuarios de prueba (seed)
 
@@ -90,6 +112,8 @@ Requisitos: Node 22.18 o superior y Docker Desktop abierto.
 | 2 · Andrés Ríos | andres@ucaldas.edu.co | `Socio123!` | SOCIO |
 | 3 · Sofía Marín | sofia@ucaldas.edu.co | `Socio123!` | SOCIO |
 | 4 · Marta Ruiz | marta@ucaldas.edu.co | `Biblio123!` | BIBLIOTECARIO |
+
+Sofía tiene tres préstamos activos (libros 2, 3 y 4): dos están vencidos (hace 3 días y hace 1 día).
 
 ## Autenticación (Parte 1)
 
@@ -120,15 +144,17 @@ En `GET /api/socios/:id/prestamos`, un `SOCIO` que pide el historial de otro rec
 
 | Método | Ruta | Qué hace |
 |---|---|---|
+| GET | `/salud` | Estado del sistema (gateway): `core` y `multas` |
+| POST | `/api/auth/login` · `/api/auth/registro` | Iniciar sesión · crear una cuenta |
 | GET | `/api/libros?buscar=&disponibles=&pagina=&porPagina=` | Catálogo con filtros y paginación |
 | GET | `/api/libros/:id` | Un libro |
 | POST | `/api/libros` | Registrar un libro (`titulo`, `autor`, `isbn`, `ejemplares`) |
-| POST | `/api/prestamos` | Prestar (`libroId`; el socio sale del token) |
-| GET | `/api/prestamos/mios` | Mis préstamos, del más reciente al más antiguo, con su libro |
-| PATCH | `/api/prestamos/:id/devolucion` | Devolver |
-| GET | `/api/socios/:id/prestamos?estado=` | Historial de un socio |
 | POST | `/api/libros/:id/portada` | Subir la portada (`multipart/form-data`, campo `portada`; JPG, PNG o WebP, máx. 1 MB) |
 | GET | `/portadas/<archivo>` | La imagen de la portada (archivo estático) |
+| POST | `/api/prestamos` | Prestar (`libroId`; el socio sale del token) |
+| GET | `/api/prestamos/mios` | Mis préstamos, del más reciente al más antiguo, con su libro |
+| PATCH | `/api/prestamos/:id/devolucion` | Devolver (incluye la `multa`) |
+| GET | `/api/socios/:id/prestamos?estado=` | Historial de un socio |
 | GET | `/api/reportes/mas-prestados` | Los 3 libros más prestados (caché de 60 s en Redis) |
 
 ## Archivos y tiempo real (Parte 2)
@@ -145,21 +171,6 @@ los `BIBLIOTECARIO`, además, a `bibliotecarios`. Los eventos se emiten después
 |---|---|---|---|
 | Se crea un préstamo | `prestamo:nuevo` | Sala `bibliotecarios` | `{ id, socioId, libroId, fechaLimite }` |
 | Se registra una devolución | `prestamo:devuelto` | Sala `socio:<id>` del dueño | `{ id, libroId, multa }` |
-
-Para probarlo: `node escuchar.mjs marta@ucaldas.edu.co Biblio123!` en una terminal y
-`node escuchar.mjs sofia@ucaldas.edu.co Socio123!` en otra.
-
-## Reporte con caché (Parte 4)
-
-`GET /api/reportes/mas-prestados` (solo `BIBLIOTECARIO`) devuelve los 3 libros con más préstamos, de cualquier
-estado, de mayor a menor y, si empatan, por `libroId` ascendente:
-
-```json
-{ "libros": [ { "libroId": 2, "titulo": "El amor en los tiempos del cólera", "prestamos": 2 }, … ], "origen": "postgres" }
-```
-
-El resultado se guarda en Redis 60 s (clave `reporte:mas-prestados`); mientras tanto responde `"origen": "cache"`.
-Crear un préstamo borra la clave. Si Redis no está, la API sigue funcionando y lee de PostgreSQL.
 
 ## Microservicio de multas y gateway (Parte 3)
 
@@ -192,7 +203,30 @@ del WebSocket). No reenvía `/multas`: desde afuera, `GET localhost:4000/multas`
 el `/salud` del core y el de multas (2 s cada uno): 200 con `{ "gateway": "ok", "servicios": { "core": "ok",
 "multas": "ok" } }`, o 503 con `"caido"` en el que no respondió.
 
-`node carrera-biblioteca.mjs` prueba que diez préstamos simultáneos del último ejemplar dejan uno solo aceptado.
+## Docker y reporte con caché (Parte 4)
 
-`escuchar.mjs` es para el Parcial 2 (Socket.IO): imprime los eventos que recibe un usuario. Necesita
-`npm install -D socket.io-client` y el sistema del parcial encendido; las instrucciones están en el enunciado.
+`docker-compose.yml` levanta los cinco servicios (ver [Cómo levantarlo](#cómo-levantarlo)). Cada pieza tiene su
+`Dockerfile` y su `.dockerignore`; las dependencias se copian antes que el código y ningún `.env` entra a una imagen.
+
+`GET /api/reportes/mas-prestados` (solo `BIBLIOTECARIO`) devuelve los 3 libros con más préstamos, de cualquier
+estado, de mayor a menor y, si empatan, por `libroId` ascendente:
+
+```json
+{ "libros": [ { "libroId": 2, "titulo": "El amor en los tiempos del cólera", "prestamos": 2 }, … ], "origen": "postgres" }
+```
+
+El resultado se guarda en Redis 60 s (clave `reporte:mas-prestados`); mientras tanto responde `"origen": "cache"`.
+Crear un préstamo borra la clave. Si Redis no está, la API sigue funcionando y lee de PostgreSQL.
+
+## Scripts de prueba
+
+Con el sistema encendido y la base recién sembrada (las dependencias de desarrollo ya incluyen `socket.io-client`):
+
+| Script | Qué prueba |
+|---|---|
+| `node carrera-biblioteca.mjs` | Diez préstamos simultáneos del último ejemplar del libro 5: uno solo aceptado |
+| `node escuchar.mjs marta@ucaldas.edu.co Biblio123!` | Imprime los eventos de tiempo real que recibe Marta (`prestamo:nuevo`) |
+| `node escuchar.mjs sofia@ucaldas.edu.co Socio123!` | Imprime los de Sofía (`prestamo:devuelto` con su `multa`) |
+| `node escuchar.mjs --token basura` | La conexión se rechaza en el handshake |
+
+Con la forma A, los scripts necesitan `npm install` en la raíz para tener `socket.io-client`.

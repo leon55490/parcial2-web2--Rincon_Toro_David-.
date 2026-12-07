@@ -1,6 +1,7 @@
 // src/controllers/libros.controller.js — traduce HTTP ↔ negocio
 import fs from 'node:fs/promises';
 import * as servicio from '../services/libros.service.js';
+import { datosInvalidos } from '../errores.js';
 
 export async function listar(req, res, next) {
   try {
@@ -40,7 +41,7 @@ export async function crear(req, res, next) {
 export async function subirPortada(req, res, next) {
   try {
     if (!req.file) {
-      return res.status(400).json({ error: 'Adjunta una imagen en el campo "portada"' });
+      throw datosInvalidos('Adjunta una imagen en el campo "portada"');
     }
     // En la base va la ruta pública, nunca el archivo
     res.json(await servicio.cambiarPortada(req.params.id, `/portadas/${req.file.filename}`));

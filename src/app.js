@@ -7,6 +7,7 @@ import sociosRouter from './routes/socios.routes.js';
 import authRouter from './routes/auth.routes.js';
 import reportesRouter from './routes/reportes.routes.js';
 import { manejadorErrores } from './middlewares/errores.js';
+import { noEncontrado } from './errores.js';
 import { prisma } from './db.js';
 
 const app = express();
@@ -34,7 +35,7 @@ app.use('/api/socios', sociosRouter);
 app.use('/api/reportes', reportesRouter);
 
 // 404 para todo lo demás, en JSON (va después de las rutas)
-app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
+app.use((req, res, next) => next(noEncontrado('Ruta no encontrada')));
 app.use(manejadorErrores); // siempre al final
 
 export default app;

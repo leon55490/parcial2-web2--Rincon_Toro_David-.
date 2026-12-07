@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import { body, param, query } from 'express-validator';
 import * as controlador from '../controllers/libros.controller.js';
-import { validar } from '../middlewares/validar.js';
+import { validar, ID } from '../middlewares/validar.js';
 import { autenticar, permitirRoles } from '../middlewares/auth.js';
 import { subirPortada } from '../middlewares/subirPortada.js';
 
@@ -12,7 +12,7 @@ router.get(
   '/',
   query('buscar').optional().isString(),
   query('disponibles').optional().isIn(['true', 'false']).withMessage('disponibles debe ser true o false'),
-  query('pagina').optional().isInt({ min: 1 }).withMessage('pagina debe ser un entero ≥ 1'),
+  query('pagina').optional().isInt({ min: 1, max: 1000000 }).withMessage('pagina va de 1 a 1 000 000'),
   query('porPagina').optional().isInt({ min: 1, max: 20 }).withMessage('porPagina va de 1 a 20'),
   validar,
   controlador.listar
@@ -20,7 +20,7 @@ router.get(
 
 router.get(
   '/:id',
-  param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo').toInt(),
+  param('id').isInt(ID).withMessage('El id debe ser un entero positivo').toInt(),
   validar,
   controlador.obtener
 );
@@ -43,7 +43,7 @@ router.post(
   '/:id/portada',
   autenticar,
   permitirRoles('BIBLIOTECARIO'),
-  param('id').isInt({ min: 1 }).withMessage('El id debe ser un entero positivo').toInt(),
+  param('id').isInt(ID).withMessage('El id debe ser un entero positivo').toInt(),
   validar,
   subirPortada, // después de validar: no se guarda nada en disco para una petición mal formada
   controlador.subirPortada
