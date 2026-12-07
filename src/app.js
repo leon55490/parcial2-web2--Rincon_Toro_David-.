@@ -11,6 +11,8 @@ const app = express();
 
 app.use(morgan('dev'));
 app.use(express.json());
+// Parte 2: las portadas se sirven como archivos estáticos → GET /portadas/<archivo>
+app.use('/portadas', express.static('uploads/portadas'));
 
 app.get('/', (req, res) => res.json({ nombre: 'Biblioteca API', version: '1.0' }));
 app.use('/api/auth', authRouter);

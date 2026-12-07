@@ -1,4 +1,6 @@
 // src/services/libros.service.js — capa de negocio: no conoce req, res ni códigos HTTP
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { prisma } from '../db.js';
 import { conflicto, noEncontrado } from '../errores.js';
 
@@ -42,4 +44,14 @@ export async function crear({ titulo, autor, isbn, ejemplares }) {
     if (error.code === 'P2002') throw conflicto(`Ya existe un libro con el ISBN ${isbn}`);
     throw error;
   }
+}
+
+// Parte 2: guarda la ruta pública de la portada. Si el libro ya tenía una, borra el archivo viejo
+export async function cambiarPortada(id, portada) {
+  const libro = await buscarPorId(id); // 404 "Libro no encontrado" si no existe
+  const actualizado = await prisma.libro.update({ where: { id }, data: { portada } });
+  if (libro.portada) {
+    fs.unlink(path.join('uploads/portadas', path.basename(libro.portada))).catch(() => {});
+  }
+  return actualizado;
 }

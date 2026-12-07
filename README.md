@@ -83,6 +83,26 @@ En `GET /api/socios/:id/prestamos`, un `SOCIO` que pide el historial de otro rec
 | GET | `/api/prestamos/mios` | Mis préstamos, del más reciente al más antiguo, con su libro |
 | PATCH | `/api/prestamos/:id/devolucion` | Devolver |
 | GET | `/api/socios/:id/prestamos?estado=` | Historial de un socio |
+| POST | `/api/libros/:id/portada` | Subir la portada (`multipart/form-data`, campo `portada`; JPG, PNG o WebP, máx. 1 MB) |
+| GET | `/portadas/<archivo>` | La imagen de la portada (archivo estático) |
+
+## Archivos y tiempo real (Parte 2)
+
+**Portadas.** Multer guarda la imagen en `uploads/portadas` con un nombre aleatorio (UUID + extensión original) y
+en la base queda solo la ruta pública `/portadas/<archivo>`. Tipo no permitido → 415, más de 1 MB → 413,
+sin archivo → 400, libro inexistente → 404 (y el archivo subido se borra).
+
+**Socket.IO** comparte el servidor HTTP de la API. El cliente se conecta con el mismo JWT en `auth: { token }`;
+sin token o con uno inválido, el handshake se rechaza. Las salas salen del token: todos entran a `socio:<id>` y
+los `BIBLIOTECARIO`, además, a `bibliotecarios`. Los eventos se emiten después del commit:
+
+| Cuándo | Evento | A quién | Datos |
+|---|---|---|---|
+| Se crea un préstamo | `prestamo:nuevo` | Sala `bibliotecarios` | `{ id, socioId, libroId, fechaLimite }` |
+| Se registra una devolución | `prestamo:devuelto` | Sala `socio:<id>` del dueño | `{ id, libroId, multa }` |
+
+Para probarlo: `node escuchar.mjs marta@ucaldas.edu.co Biblio123!` en una terminal y
+`node escuchar.mjs sofia@ucaldas.edu.co Socio123!` en otra.
 
 `node carrera-biblioteca.mjs` prueba que diez préstamos simultáneos del último ejemplar dejan uno solo aceptado.
 
