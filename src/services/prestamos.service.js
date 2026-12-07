@@ -3,6 +3,8 @@ import { prisma } from '../db.js';
 import { conflicto, noEncontrado } from '../errores.js';
 import { notificarBibliotecarios, notificarSocio } from '../tiemporeal.js';
 import { registrarMulta } from '../clientes/multas.cliente.js';
+import { borrar } from '../cache.js';
+import { CLAVE_MAS_PRESTADOS } from './reportes.service.js';
 
 const DIA = 24 * 60 * 60 * 1000;
 const MAX_ACTIVOS = 3;
@@ -39,6 +41,11 @@ export async function prestar(socioId, libroId) {
     libroId: prestamo.libroId,
     fechaLimite: prestamo.fechaLimite,
   });
+
+  // Parte 4: un préstamo nuevo cambia el reporte → se borra la clave (también después del commit)
+  borrar(CLAVE_MAS_PRESTADOS).catch((err) =>
+    console.error('No se pudo invalidar la caché del reporte:', err.message)
+  );
 
   return prestamo;
 }

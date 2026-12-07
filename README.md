@@ -17,7 +17,34 @@ Express 5, Prisma 7.10 y PostgreSQL 16.
 
    Así tu repositorio arranca con la base como primer commit. Desde ahí, al menos un commit por cada parte.
 
-## Cómo levantarlo
+## Cómo levantarlo con Docker Compose (Parte 4, recomendado)
+
+Requisito: Docker Desktop abierto. Solo hay que crear los `.env` desde los `.env.example`
+(`TOKEN_INTERNO` debe ser igual en el `.env` de la raíz y en `servicios/multas/.env`):
+
+```bash
+cp .env.example .env
+cp servicios/multas/.env.example servicios/multas/.env
+cp servicios/gateway/.env.example servicios/gateway/.env
+
+docker compose up --build -d                 # db, cache, core, multas y gateway
+docker compose exec core npx prisma db seed  # datos de prueba
+```
+
+Todo entra por http://localhost:4000 (el único puerto publicado). El core aplica las migraciones al arrancar.
+
+| Servicio | Carpeta | Puerto | Qué es |
+|---|---|---|---|
+| `gateway` | `servicios/gateway` | 4000 | La única puerta pública |
+| `core` | raíz | 4001 | La API (Express + Prisma + Socket.IO) |
+| `multas` | `servicios/multas` | 4002 | El microservicio de multas |
+| `db` | — | 5432 | PostgreSQL 16 (volumen `datos_pg`) |
+| `cache` | — | 6379 | Redis 7 (solo memoria) |
+
+Las portadas viven en el volumen `portadas`: siguen ahí después de recrear el contenedor del core.
+`docker compose down` apaga conservando los datos; `docker compose down -v` borra también la base y las portadas.
+
+## Cómo levantarlo sin Docker Compose (desarrollo)
 
 Requisitos: Node 22.18 o superior y Docker Desktop abierto.
 
@@ -102,6 +129,7 @@ En `GET /api/socios/:id/prestamos`, un `SOCIO` que pide el historial de otro rec
 | GET | `/api/socios/:id/prestamos?estado=` | Historial de un socio |
 | POST | `/api/libros/:id/portada` | Subir la portada (`multipart/form-data`, campo `portada`; JPG, PNG o WebP, máx. 1 MB) |
 | GET | `/portadas/<archivo>` | La imagen de la portada (archivo estático) |
+| GET | `/api/reportes/mas-prestados` | Los 3 libros más prestados (caché de 60 s en Redis) |
 
 ## Archivos y tiempo real (Parte 2)
 
@@ -120,6 +148,18 @@ los `BIBLIOTECARIO`, además, a `bibliotecarios`. Los eventos se emiten después
 
 Para probarlo: `node escuchar.mjs marta@ucaldas.edu.co Biblio123!` en una terminal y
 `node escuchar.mjs sofia@ucaldas.edu.co Socio123!` en otra.
+
+## Reporte con caché (Parte 4)
+
+`GET /api/reportes/mas-prestados` (solo `BIBLIOTECARIO`) devuelve los 3 libros con más préstamos, de cualquier
+estado, de mayor a menor y, si empatan, por `libroId` ascendente:
+
+```json
+{ "libros": [ { "libroId": 2, "titulo": "El amor en los tiempos del cólera", "prestamos": 2 }, … ], "origen": "postgres" }
+```
+
+El resultado se guarda en Redis 60 s (clave `reporte:mas-prestados`); mientras tanto responde `"origen": "cache"`.
+Crear un préstamo borra la clave. Si Redis no está, la API sigue funcionando y lee de PostgreSQL.
 
 ## Microservicio de multas y gateway (Parte 3)
 

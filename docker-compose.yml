@@ -1,0 +1,80 @@
+# docker-compose.yml — la biblioteca completa con un comando (Parte 4)
+#   docker compose up --build -d
+#   docker compose exec core npx prisma db seed
+# → http://localhost:4000 (el gateway, la única puerta pública)
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: biblio
+      POSTGRES_PASSWORD: secreto123
+      POSTGRES_DB: biblioteca
+    volumes:
+      - datos_pg:/var/lib/postgresql/data # los datos sobreviven a los contenedores
+    healthcheck: # ¿ya acepta conexiones?
+      test: ["CMD-SHELL", "pg_isready -U biblio -d biblioteca"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    # sin "ports": solo los demás contenedores la ven
+
+  cache:
+    image: redis:7-alpine
+    # Solo memoria: sin snapshot en disco. Si Redis se cae, al volver arranca vacío y no
+    # resucita un reporte viejo que no se pudo invalidar mientras estaba caído
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    # sin "ports": igual que la base, solo existe dentro de la red
+
+  core:
+    build: . # el Dockerfile de la raíz
+    env_file: .env # los secretos (JWT_SECRET, TOKEN_INTERNO…) llegan en tiempo de ejecución, no en la imagen
+    environment: # dentro de la red, las URL usan el nombre del servicio (gana sobre el .env)
+      DATABASE_URL: postgresql://biblio:secreto123@db:5432/biblioteca
+      REDIS_URL: redis://cache:6379
+      MULTAS_URL: http://multas:4002
+      PORT: 4001
+      TZ: America/Bogota
+    volumes:
+      - portadas:/app/uploads # las portadas de Multer sobreviven a recrear el contenedor
+    depends_on:
+      db:
+        condition: service_healthy # espera a que la base esté LISTA, no solo encendida
+      cache:
+        condition: service_started
+    healthcheck: # el gateway arranca cuando el core ya migró y responde /salud
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:4001/salud').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+  multas:
+    build: ./servicios/multas
+    env_file: ./servicios/multas/.env # TOKEN_INTERNO: el mismo valor que en el .env del core
+    environment:
+      PORT: 4002
+
+  gateway:
+    build: ./servicios/gateway
+    env_file: ./servicios/gateway/.env
+    environment:
+      PORT: 4000
+      CORE_URL: http://core:4001
+      MULTAS_URL: http://multas:4002
+    ports:
+      - "4000:4000" # el ÚNICO puerto publicado
+    depends_on:
+      core:
+        condition: service_healthy
+      multas:
+        condition: service_started
+
+volumes:
+  datos_pg:
+  portadas:
